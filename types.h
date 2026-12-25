@@ -135,6 +135,7 @@ struct SInput {
     bool brake_temp = false;
     bool radiator_warn = false;
     bool engine_running = true;
+    int16_t power = 0; // % * 10, negative = charging
     int16_t ambient_temp = 200;
     bool yellow_triangle = false;
     bool red_triangle = false;
@@ -166,7 +167,6 @@ struct SInput {
     bool bc_button = false;
     bool bc_pressed = false;
 
-    bool coasting = false;
 
     DRIVE_MODE drive_mode = DM_UNKNOWN;
 

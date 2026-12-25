@@ -102,7 +102,7 @@ bool canSendRPM() {
         (uint8_t)(((rpm_raw & 0x0F) << 4) | nextCounter(counter)),
         (uint8_t)(rpm_raw >> 4),
         0xC0,
-        (uint8_t)(s_input.coasting ? 0xF6 : 0xF0),
+        (uint8_t)(s_input.power < 0 ? 0xF6 : 0xF0),
         0x44, // 0xFF is an invalid signal on the F40
         0xFF, 0xFF
     };
@@ -313,9 +313,9 @@ bool canSendBatteryStatus() {
 }
 
 // Power gauge, 12 bits: 0 = 100 % charging, 1000 = 0 %, 2000 = 100 % power.
-// Only charging is connected, the game does not send the engine power yet.
+// The proxy sends -1000 to 1000. It is the accelerator position for now, not the real engine power.
 bool canSendPowerGauge() {
-    uint16_t power = s_input.coasting ? 500 : 1000;
+    uint16_t power = 1000 + constrain(s_input.power, -1000, 1000);
     uint8_t frame[8] = {0, 0, 0, 0, (uint8_t)(power & 0xFF), (uint8_t)((power >> 8) & 0x0F), 0, 0};
     canSend(0x2AE, frame, sizeof(frame));
     return true;
@@ -855,7 +855,8 @@ bool canSendCustomSymbol() {
 
 // The cluster takes the time as a diagnostic write, UDS 2E D1 13 to address 0x60: hour, minute,
 // second, day, month, year (big endian), 00. It needs two ISO-TP frames, the second is sent by
-// canSetClockRest. Written when the PC time arrives and when 0x2F8 says that no time is set.
+// canSetClockRest. Written when 0x2F8 says that no time is set, with a default time until the PC
+// has sent one, and once when the PC time arrives.
 static uint8_t s_clock_rest[8];
 static bool s_clock_rest_pending = false;
 static bool s_clock_not_set = false;
@@ -866,12 +867,13 @@ void handleClusterClock(const uint8_t* data) {
 
 bool canSetClock() {
     static uint8_t since_write_s = 255;
-    static bool written = false;
+    static bool pc_time_written = false;
 
     if (since_write_s < 255) since_write_s++;
-    if (!s_input.time_valid || since_write_s < 20 || (written && !s_clock_not_set)) return false;
+    bool pc_time_new = s_input.time_valid && !pc_time_written;
+    if (since_write_s < 20 || (!s_clock_not_set && !pc_time_new)) return false;
 
-    written = true;
+    pc_time_written = s_input.time_valid;
     s_clock_not_set = false;
     since_write_s = 0;
 
