@@ -257,6 +257,61 @@ bool canSendWheelTorque() {
     return true;
 }
 
+// Reported as missing by the cluster. Zeros cleared "Drivetrain fault" in a bench test, but the
+// warning still shows with this sketch.
+bool canSendDrivetrainStatus() {
+    uint8_t frame[8] = {0};
+    canSend(0x1A0, frame, sizeof(frame));
+    return true;
+}
+
+// Reported as missing by the cluster, meaning not known
+bool canSendUnknown0CA() {
+    uint8_t frame[8] = {0};
+    canSend(0x0CA, frame, sizeof(frame));
+    return true;
+}
+
+// The cluster reports a fault when these are missing and accepts all zeros
+bool canSendRoadSlope() {
+    uint8_t frame[8] = {0};
+    canSend(0x163, frame, sizeof(frame));
+    return true;
+}
+
+bool canSendWheelSpeeds() {
+    uint8_t frame[8] = {0};
+    canSend(0x254, frame, sizeof(frame));
+    return true;
+}
+
+// Rear seats, one nibble each from byte 1: 0 not fastened, 1 fastened, F no seat. The third row is hidden.
+bool canSendSeatbeltDisplay() {
+    uint8_t frame[8] = {0x11, 0x11, 0xF1, 0x0F};
+    canSend(0x3C0, frame, sizeof(frame));
+    return true;
+}
+
+bool canSendPreview() {
+    uint8_t frame[8] = {0};
+    canSend(0x2EC, frame, sizeof(frame));
+    return true;
+}
+
+bool canSendParkingAssistant() {
+    static uint8_t counter = 0;
+    uint8_t frame[5] = {0, (uint8_t)(0xF0 | nextCounter(counter)), 0x00, 0x00, 0x00};
+    canSendCrc(0x30C, frame, sizeof(frame), 0xCB);
+    return true;
+}
+
+// Battery electronics in the i3, meaning on the F40 is not known
+bool canSendBatteryStatus() {
+    uint8_t frame[8] = {0};
+    canSend(0x426, frame, sizeof(frame));
+    return true;
+}
+
 // Power gauge, 12 bits: 0 = 100 % charging, 1000 = 0 %, 2000 = 100 % power.
 // Only charging is connected, the game does not send the engine power yet.
 bool canSendPowerGauge() {
@@ -268,8 +323,9 @@ bool canSendPowerGauge() {
 
 // Central locking and lids, no CRC. Payload from the i3: doors closed. The door symbols
 // come from check controls, see canSendDoorOpenFrontLeft.
+// Bit 0x04 in byte 2 is the bonnet
 bool canSendCentralLocking() {
-    uint8_t frame[8] = {0x81, 0x00, 0x04, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    uint8_t frame[8] = {0x81, 0x00, (uint8_t)(s_input.doors.bonnet_open ? 0x04 : 0x00), 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
     canSend(0x2FC, frame, sizeof(frame));
     return true;
 }
@@ -667,7 +723,7 @@ bool canSendFuelConsumption() {
     uint8_t frame[8] = {
         0,
         (uint8_t)(total_ul >> 8),
-        (uint8_t)min(s_input.oil_temp + 48, 0xFE),
+        (uint8_t)min(s_input.water_temp + 48, 0xFE),
         0x64, 0x64, 0x64, 0x01, 0xF1
     };
     canSendCrc(0x2C4, frame, sizeof(frame), 0xC6);
@@ -712,9 +768,21 @@ bool canSuppressService() {
     return true;
 }
 
-// The cluster raises the warning again, so this has to be sent all the time
+// The cluster raises these warnings again, so they have to be sent all the time.
+// The steering symbol blinks at 220 ms.
+// The red belt and airbag symbols only react to 0x581, the ID of the airbag unit.
 bool canSuppressRestraint() {
-    canSendErrorLight(RESTRAINT_SYSTEM, false);
+    static const uint16_t ids[] = {RESTRAINT_SYSTEM, 77, 389, 390};
+    static uint8_t next = 0;
+    uint16_t id = ids[next];
+    next = (next + 1) % 4;
+    uint8_t frame[8] = {0x40, (uint8_t)id, (uint8_t)(id >> 8), 0x28, 0xFF, 0xFF, 0xFF, 0xFF};
+    canSend(0x581, frame, sizeof(frame));
+    return true;
+}
+
+bool canSuppressSteering() {
+    canSendErrorLight(STEERING_SYSTEM, false);
     return true;
 }
 
@@ -785,6 +853,50 @@ bool canSendCustomSymbol() {
     return false;
 }
 
+// The cluster takes the time as a diagnostic write, UDS 2E D1 13 to address 0x60: hour, minute,
+// second, day, month, year (big endian), 00. It needs two ISO-TP frames, the second is sent by
+// canSetClockRest. Written when the PC time arrives and when 0x2F8 says that no time is set.
+static uint8_t s_clock_rest[8];
+static bool s_clock_rest_pending = false;
+static bool s_clock_not_set = false;
+
+void handleClusterClock(const uint8_t* data) {
+    s_clock_not_set = data[0] == 0xFD;
+}
+
+bool canSetClock() {
+    static uint8_t since_write_s = 255;
+    static bool written = false;
+
+    if (since_write_s < 255) since_write_s++;
+    if (!s_input.time_valid || since_write_s < 20 || (written && !s_clock_not_set)) return false;
+
+    written = true;
+    s_clock_not_set = false;
+    since_write_s = 0;
+
+    uint8_t first[8] = {0x60, 0x10, 0x0B, 0x2E, 0xD1, 0x13, s_input.time_hour, s_input.time_minute};
+    canSend(0x6F1, first, sizeof(first));
+
+    s_clock_rest[0] = 0x60;
+    s_clock_rest[1] = 0x21;
+    s_clock_rest[2] = s_input.time_second;
+    s_clock_rest[3] = s_input.time_day;
+    s_clock_rest[4] = s_input.time_month;
+    s_clock_rest[5] = (uint8_t)(s_input.time_year >> 8);
+    s_clock_rest[6] = (uint8_t)s_input.time_year;
+    s_clock_rest[7] = 0x00;
+    s_clock_rest_pending = true;
+    return true;
+}
+
+bool canSetClockRest() {
+    if (!s_clock_rest_pending) return false;
+    s_clock_rest_pending = false;
+    canSend(0x6F1, s_clock_rest, sizeof(s_clock_rest));
+    return true;
+}
+
 #ifdef READ_FRAMES_FROM_CLUSTER_2CA
 void handle2CA(const uint8_t* data) {
     float temp_c = (data[0] / 2.0f) - 40.0f;
@@ -793,6 +905,7 @@ void handle2CA(const uint8_t* data) {
 #endif
 
 static const CanHandlerEntry handlers[] = {
+    { 0x2F8, handleClusterClock },
 #ifdef READ_FRAMES_FROM_CLUSTER_2CA
     { 0x2CA, handle2CA },
 #endif
@@ -833,12 +946,18 @@ void loop() {
             queuePush(canSendSpeed);
             queuePush(canSendAcceleratorPedal);
             queuePush(canSendWheelTorque);
+            queuePush(canSuppressSteering);
+            queuePush(canSuppressRestraint);
+            queuePush(canSuppressRestraint);
+            queuePush(canSendDrivetrainStatus);
         }
         // 50 ms
         if (s_timers.canCounter % 5 == 1) {
             queuePush(canSendEscSymbol);
             queuePush(canSendPowerGauge);
-            queuePush(canSuppressRestraint);
+            queuePush(canSendRoadSlope);
+            queuePush(canSendUnknown0CA);
+            queuePush(canSendWheelSpeeds);
             queuePush(canSendLights);
         }
         // 100 ms group 1
@@ -877,6 +996,10 @@ void loop() {
             queuePush(canSendSpeedConversionFactor);
             queuePush(canSendDrivingDynamicsSwitchConfig);
             queuePush(canSendDriveExperienceMode);
+            queuePush(canSendBatteryStatus);
+            queuePush(canSendSeatbeltDisplay);
+            queuePush(canSendPreview);
+            queuePush(canSendParkingAssistant);
         }
         // 200 ms group 1
         if (s_timers.canCounter % 20 == 9) {
@@ -924,9 +1047,13 @@ void loop() {
         }
         // 1 s
         if (s_timers.canCounter % 100 == 35) {
+            queuePush(canSetClock);
             queuePush(canSendBacklight);
             queuePush(canSendDriveMode);
             queuePush(canSendVehicleState);
+        }
+        if (s_timers.canCounter % 100 == 41) {
+            queuePush(canSetClockRest);
         }
         s_timers.canCounter++;
     }
