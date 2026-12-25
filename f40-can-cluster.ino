@@ -103,7 +103,8 @@ bool canSendRPM() {
         (uint8_t)(rpm_raw >> 4),
         0xC0,
         (uint8_t)(s_input.coasting ? 0xF6 : 0xF0),
-        0xFF, 0xFF, 0xFF
+        0x44, // 0xFF is an invalid signal on the F40
+        0xFF, 0xFF
     };
     canSendCrc(0x0F3, frame, sizeof(frame), 0x7A);
     return true;
@@ -240,10 +241,28 @@ bool canSendGatewayAlive() {
 }
 
 // Engine torque. Payload from the F11, only keeps the cluster from storing it missing.
+// 30 Nm at 1005 rpm. The F40 wants 0xD in the high nibble of byte 1, 0xF is an invalid signal.
 bool canSendEngineTorque() {
     static uint8_t counter = 0;
-    uint8_t frame[8] = {0, (uint8_t)(0xF0 | nextCounter(counter)), 0xC6, 0x67, 0x7C, 0x00, 0x00, 0xF1};
+    uint8_t frame[8] = {0, (uint8_t)(0xD0 | nextCounter(counter)), 0x3B, 0xB8, 0x83, 0xB4, 0x0F, 0xF1};
     canSendCrc(0x0A5, frame, sizeof(frame), 0x9F);
+    return true;
+}
+
+// Idle values from an F11
+bool canSendWheelTorque() {
+    static uint8_t counter = 0;
+    uint8_t frame[8] = {0, (uint8_t)(0x10 | nextCounter(counter)), 0x00, 0x7D, 0x8C, 0x00, 0x18, 0x10};
+    canSendCrc(0x08F, frame, sizeof(frame), 0xC9);
+    return true;
+}
+
+// Power gauge, 12 bits: 0 = 100 % charging, 1000 = 0 %, 2000 = 100 % power.
+// Only charging is connected, the game does not send the engine power yet.
+bool canSendPowerGauge() {
+    uint16_t power = s_input.coasting ? 500 : 1000;
+    uint8_t frame[8] = {0, 0, 0, 0, (uint8_t)(power & 0xFF), (uint8_t)((power >> 8) & 0x0F), 0, 0};
+    canSend(0x2AE, frame, sizeof(frame));
     return true;
 }
 
@@ -693,6 +712,12 @@ bool canSuppressService() {
     return true;
 }
 
+// The cluster raises the warning again, so this has to be sent all the time
+bool canSuppressRestraint() {
+    canSendErrorLight(RESTRAINT_SYSTEM, false);
+    return true;
+}
+
 #define DEFINE_CAN_SEND_SYMBOL(fn_name, signal_expr, symbol_const, interval, offset) \
     bool fn_name() {                                                                 \
         static bool last_value = false;                                              \
@@ -807,10 +832,13 @@ void loop() {
             queuePush(canSendRPM);
             queuePush(canSendSpeed);
             queuePush(canSendAcceleratorPedal);
+            queuePush(canSendWheelTorque);
         }
         // 50 ms
         if (s_timers.canCounter % 5 == 1) {
             queuePush(canSendEscSymbol);
+            queuePush(canSendPowerGauge);
+            queuePush(canSuppressRestraint);
             queuePush(canSendLights);
         }
         // 100 ms group 1
