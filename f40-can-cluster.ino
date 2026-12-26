@@ -296,9 +296,10 @@ bool canSendWheelSpeeds() {
     return true;
 }
 
-// Rear seats, one nibble each from byte 1: 0 not fastened, 1 fastened, F no seat. The third row is hidden.
+// Rear seats, one nibble each from byte 1: 0 red (open), 1 green (fastened), 4 hides the whole picture.
+// F is invalid (fault E12CA0), the cluster then keeps the last picture.
 bool canSendSeatbeltDisplay() {
-    uint8_t frame[8] = {0x11, 0x11, 0xF1, 0x0F};
+    uint8_t frame[8] = {0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44};
     canSend(0x3C0, frame, sizeof(frame));
     return true;
 }
