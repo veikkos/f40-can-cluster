@@ -257,11 +257,12 @@ bool canSendWheelTorque() {
     return true;
 }
 
-// Reported as missing by the cluster. Zeros cleared "Drivetrain fault" in a bench test, but the
-// warning still shows with this sketch.
+// Check control message of the gearbox, FE FF 14 means no warning. Drivetrain fault shows when it is missing or its checksum is wrong.
+// The high nibble of byte 1 has to be 1.
 bool canSendDrivetrainStatus() {
-    uint8_t frame[8] = {0};
-    canSend(0x1A0, frame, sizeof(frame));
+    static uint8_t counter = 0;
+    uint8_t frame[5] = {0, (uint8_t)(0x10 | nextCounter(counter)), 0xFE, 0xFF, 0x14};
+    canSendCrc(0x1A0, frame, sizeof(frame), 0x2C);
     return true;
 }
 
