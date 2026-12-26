@@ -266,6 +266,16 @@ bool canSendDrivetrainStatus() {
     return true;
 }
 
+// Driver assistance status. When it is missing or its checksum is wrong the cluster shows driver assistance
+// restricted, collision warning failed and pedestrian warning off. The high nibble of byte 1 has to be A.
+// Zeros mean no warning. 11 22 33 44 55 66 in bytes 2 to 7 shows the red light warning, not mapped yet.
+bool canSendDriverAssistance() {
+    static uint8_t counter = 0;
+    uint8_t frame[8] = {0, (uint8_t)(0xA0 | nextCounter(counter)), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+    canSendCrc(0x105, frame, sizeof(frame), 0x8F);
+    return true;
+}
+
 // Reported as missing by the cluster, meaning not known
 bool canSendUnknown0CA() {
     uint8_t frame[8] = {0};
@@ -960,6 +970,7 @@ void loop() {
             queuePush(canSendPowerGauge);
             queuePush(canSendRoadSlope);
             queuePush(canSendUnknown0CA);
+            queuePush(canSendDriverAssistance);
             queuePush(canSendWheelSpeeds);
             queuePush(canSendLights);
         }
