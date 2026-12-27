@@ -46,6 +46,35 @@ enum IGNITION_STATE {
     IG_STARTER = 3
 };
 
+// 0x105 byte 2, collision warning picture
+enum COLLISION_PICTURE : uint8_t {
+    CP_NONE = 0x00,
+    CP_PEDESTRIAN = 0x01,                 // 0x02 looks the same
+    CP_PEDESTRIAN_FROM_LEFT = 0x03,
+    CP_PEDESTRIAN_WALKING_LEFT = 0x04,
+    CP_PEDESTRIANS_WALKING_RIGHT = 0x05,  // One standing, one walking
+    CP_PEDESTRIANS_WALKING_LEFT = 0x06,   // One standing, one walking
+    CP_PEDESTRIANS_WALKING_BOTH = 0x07,   // One walking left, one right
+    CP_PEDESTRIANS_THREE = 0x08,          // One standing, one walking left, one right
+    CP_DEER_RIGHT = 0x09,
+    CP_DEER_LEFT = 0x0A,
+    CP_CAR = 0x0B,
+    CP_WARNING_TRIANGLE = 0x0C,
+    CP_CAR_RIGHT = 0x0D,
+    CP_CAR_LEFT = 0x0E,
+    CP_GIVE_WAY = 0x0F,
+    CP_STOP = 0x10,
+    CP_RED_LIGHT = 0x11,
+    CP_STOP_STEADY = 0x30                 // Does not blink
+};
+
+// 0x105 byte 3, collision warning level
+enum COLLISION_LEVEL : uint8_t {
+    CL_NONE = 0x00,
+    CL_WARNING = 0x01,  // Steady
+    CL_URGENT = 0x02    // Blinking
+};
+
 enum ErrorLightID : uint16_t {
     BOOT_OPEN = 19,
     CHECK_ENGINE = 34,

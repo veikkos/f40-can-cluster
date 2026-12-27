@@ -314,10 +314,13 @@ bool canSendDrivetrainStatus() {
 
 // Driver assistance status. When it is missing or its checksum is wrong the cluster shows driver assistance
 // restricted, collision warning failed and pedestrian warning off. The high nibble of byte 1 has to be A.
-// Zeros mean no warning. 11 22 33 44 55 66 in bytes 2 to 7 shows the red light warning, not mapped yet.
+// Bytes 2 and 3 are the picture and level of the collision warning, both are needed.
 bool canSendDriverAssistance() {
     static uint8_t counter = 0;
-    uint8_t frame[8] = {0, (uint8_t)(0xA0 | nextCounter(counter)), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+    bool warning = s_input.cruise.acc.red_car_blinking;
+    uint8_t frame[8] = {0, (uint8_t)(0xA0 | nextCounter(counter)),
+                        (uint8_t)(warning ? CP_CAR : CP_NONE), (uint8_t)(warning ? CL_URGENT : CL_NONE),
+                        0x00, 0x00, 0x00, 0x00};
     canSendCrc(0x105, frame, sizeof(frame), 0x8F);
     return true;
 }
@@ -363,12 +366,13 @@ bool canSendParkingAssistant() {
     return true;
 }
 
-// The cluster reports a fault when these are missing and accepts all zeros. Only the meaning of
-// 0x31B is known, driving mode status. One frame per call, each every 200 ms.
+// The cluster reports a fault when these are missing and accepts all zeros. Known: 0x31B is the driving
+// mode status, 0x385 byte 3 = 0x40 opens the slot for the traffic sign. One frame per call, each every 200 ms.
 bool canSendUnusedStatus() {
     static const uint16_t ids[] = {0x2F4, 0x385, 0x31B, 0x1AE, 0x1DD, 0x224};
     static uint8_t next = 0;
     uint8_t frame[8] = {0};
+    if (ids[next] == 0x385 && s_input.speed_limit >= 5) frame[3] = 0x40;
     canSend(ids[next], frame, sizeof(frame));
     next = (next + 1) % (sizeof(ids) / sizeof(ids[0]));
     return true;
