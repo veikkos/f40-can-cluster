@@ -309,6 +309,49 @@ bool canSendParkingAssistant() {
     return true;
 }
 
+// The cluster reports a fault when these are missing and accepts all zeros. Only the meaning of
+// 0x31B is known, driving mode status. One frame per call, each every 200 ms.
+bool canSendUnusedStatus() {
+    static const uint16_t ids[] = {0x2F4, 0x385, 0x31B, 0x1AE, 0x1DD, 0x224};
+    static uint8_t next = 0;
+    uint8_t frame[8] = {0};
+    canSend(ids[next], frame, sizeof(frame));
+    next = (next + 1) % (sizeof(ids) / sizeof(ids[0]));
+    return true;
+}
+
+// Crash status of the airbag unit, FF means no data. Do not send zeros.
+bool canSendCrashStatus() {
+    static uint8_t counter = 0;
+    uint8_t frame[8] = {0, (uint8_t)(0xF0 | nextCounter(counter)), 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    canSendCrc(0x0AB, frame, sizeof(frame), 0x00);
+    return true;
+}
+
+// Meaning not known. The cluster reports a fault when they are missing or the checksum is wrong. The
+// high nibble of byte 1 is fixed for each. 0x294 and 0x319 look like check control messages, where
+// FE FF 14 means no warning.
+bool canSendUnknown294() {
+    static uint8_t counter = 0;
+    uint8_t frame[5] = {0, (uint8_t)(0xC0 | nextCounter(counter)), 0xFE, 0xFF, 0x14};
+    canSendCrc(0x294, frame, sizeof(frame), 0xF9);
+    return true;
+}
+
+bool canSendUnknown319() {
+    static uint8_t counter = 0;
+    uint8_t frame[5] = {0, (uint8_t)(0x40 | nextCounter(counter)), 0xFE, 0xFF, 0x14};
+    canSendCrc(0x319, frame, sizeof(frame), 0x72);
+    return true;
+}
+
+bool canSendUnknown220() {
+    static uint8_t counter = 0;
+    uint8_t frame[8] = {0, (uint8_t)(0xA0 | nextCounter(counter)), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+    canSendCrc(0x220, frame, sizeof(frame), 0x00);
+    return true;
+}
+
 // Battery electronics in the i3, meaning on the F40 is not known
 bool canSendBatteryStatus() {
     uint8_t frame[8] = {0};
@@ -979,6 +1022,16 @@ void loop() {
             queuePush(canSendRadiatorSymbol);
             queuePush(canSendEmergencyCall);
             queuePush(canSendStartStopStatus);
+            queuePush(canSendCrashStatus);
+            queuePush(canSendUnknown294);
+            queuePush(canSendUnknown319);
+            queuePush(canSendUnknown220);
+            queuePush(canSendUnusedStatus);
+            queuePush(canSendUnusedStatus);
+            queuePush(canSendUnusedStatus);
+            queuePush(canSendUnusedStatus);
+            queuePush(canSendUnusedStatus);
+            queuePush(canSendUnusedStatus);
         }
         // 200 ms group 2
         if (s_timers.canCounter % 20 == 19) {
