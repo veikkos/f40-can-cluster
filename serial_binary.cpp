@@ -121,7 +121,6 @@ static void serialParse() {
 
     s_input.oil_warn           = flags & (1UL << 8);
     s_input.battery_warn       = flags & (1UL << 9);
-    s_input.abs_warn           = flags & (1UL << 10);
     s_input.light_beacon       = flags & (1UL << 11);
     s_input.light_lowbeam      = flags & (1UL << 12);
     s_input.light_esc_active   = flags & (1UL << 13);
@@ -195,7 +194,7 @@ static void serialParse() {
     s_input.ignition         = (IGNITION_STATE)p[idx++];
     s_input.engine_running   = p[idx++] != 0;
 
-    s_input.ambient_temp = parse_u16(&p[idx]); idx += 2;
+    idx += 2; // Ambient temperature, not used. The cluster has its own sensor
     s_input.power        = (int16_t)parse_u16(&p[idx]); idx += 2;
 
     s_input.drive_mode = driveMode <= DM_ECO_PRO ? (DRIVE_MODE)driveMode : DM_UNKNOWN;

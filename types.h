@@ -127,7 +127,6 @@ struct SInput {
     bool light_beacon = false;
     bool oil_warn = false;
     bool battery_warn = false;
-    bool abs_warn = false;
     bool engine_temp_yellow = false;
     bool engine_temp_red = false;
     bool check_engine = false;
@@ -136,7 +135,6 @@ struct SInput {
     bool radiator_warn = false;
     bool engine_running = true;
     int16_t power = 0; // % * 10, negative = charging
-    int16_t ambient_temp = 200;
     bool yellow_triangle = false;
     bool red_triangle = false;
     bool gear_issue = false;
@@ -177,7 +175,6 @@ struct SInput {
         struct {
             uint8_t distance = 0; // 0: no ACC, 1-4: distances from short to far
             bool yellow_car_static = false;
-            bool foot_on_brake = false;
             bool red_car_blinking = false;
         } acc;
     } cruise;

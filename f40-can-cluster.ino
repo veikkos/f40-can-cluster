@@ -216,14 +216,6 @@ bool canSendPowerSteering() {
     return true;
 }
 
-// Level control status. Without it, or with a counter that stops, "Chassis" warning.
-bool canSendLevelControl() {
-    static uint8_t counter = 0;
-    uint8_t frame[8] = {0, (uint8_t)(0xF0 | nextCounter(counter)), 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
-    canSendCrc(0x26A, frame, sizeof(frame), 0x00);
-    return true;
-}
-
 // Emergency call status. Without it, or with a counter that stops, "SOS call" warning.
 bool canSendEmergencyCall() {
     static uint8_t counter = 0;
@@ -342,7 +334,7 @@ bool canSendCentralLocking() {
     return true;
 }
 
-// The next four only keep the cluster from storing them missing. No CRC, all zeros is
+// The next three only keep the cluster from storing them missing. No CRC, all zeros is
 // accepted and shows nothing.
 bool canSendDscStatus() {
     uint8_t frame[8] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
@@ -359,13 +351,6 @@ bool canSendDrivingLightsStatus() {
 bool canSendSpeedConversionFactor() {
     uint8_t frame[8] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
     canSend(0x3CB, frame, sizeof(frame));
-    return true;
-}
-
-// Driving dynamics switch configuration. 0xFF bytes make it invalid.
-bool canSendDrivingDynamicsSwitchConfig() {
-    uint8_t frame[8] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
-    canSend(0x3E6, frame, sizeof(frame));
     return true;
 }
 
@@ -461,13 +446,6 @@ bool canSendCruiseControl() {
     return true;
 }
 
-bool canSendAirbag() {
-    static uint8_t counter = 0;
-    uint8_t frame[8] = {0, (uint8_t)(0x40 | nextCounter(counter)), 0x40, 0x55, 0xFD, 0xFF, 0xFF, 0xFF};
-    canSendCrc(0x19B, frame, sizeof(frame), 0xFF);
-    return true;
-}
-
 bool canSendSeatbelt() {
     static uint8_t counter = 0;
     uint8_t frame[7] = {0, (uint8_t)(0xE0 | nextCounter(counter)), 0xF1, 0xF0, 0xF2, 0xF2, 0xFE};
@@ -479,17 +457,6 @@ bool canSendTirePressure() {
     static uint8_t counter = 0;
     uint8_t frame[5] = {0, (uint8_t)(0xF0 | nextCounter(counter)), 0xA2, 0xA0, 0xA0};
     canSendCrc(0x369, frame, sizeof(frame), 0xC5);
-    return true;
-}
-
-// RDC tyre status. Clusters coded for real tyre pressure sensors (seen on a US one with 3003 byte 0
-// = 07 instead of 05) show the TPMS warning without it. With a static frame they raise "not
-// current" (E114A2), so the alive counter has to tick. The CRC constant is a guess: the cluster
-// has no CRC fault for it.
-bool canSendTireStatus() {
-    static uint8_t counter = 0;
-    uint8_t frame[8] = {0, (uint8_t)(0xF0 | nextCounter(counter)), 0, 0, 0, 0, 0, 0};
-    canSendCrc(0x368, frame, sizeof(frame), 0x00);
     return true;
 }
 
@@ -534,22 +501,6 @@ bool canSendTrafficSign() {
         frame[2] = 0x01;
     }
     canSend(0x287, frame, sizeof(frame));
-    return true;
-}
-
-// HUD status 2: needs the alive counter in byte 1. The cluster has no CRC fault for it.
-bool canSendHudStatus() {
-    static uint8_t counter = 0;
-    uint8_t frame[8] = {0, (uint8_t)(0xF0 | nextCounter(counter)), 0, 0, 0, 0, 0, 0};
-    canSendCrc(0x213, frame, sizeof(frame), 0x00);
-    return true;
-}
-
-bool canSendSafetyCounter() {
-    static uint8_t counter = 0;
-    uint8_t frame[2] = {counter, 0xFF};
-    canSend(0x0D7, frame, sizeof(frame));
-    if (++counter >= 254) counter = 0;
     return true;
 }
 
@@ -990,18 +941,14 @@ void loop() {
             queuePush(canSendAbs);
             queuePush(canSendPowerSteering);
             queuePush(canSendCruiseControl);
-            queuePush(canSendAirbag);
         }
         // 100 ms group 2
         if (s_timers.canCounter % 10 == 7) {
             queuePush(canSendSeatbelt);
             queuePush(canSendTirePressure);
-            queuePush(canSendTireStatus);
             queuePush(canSendAcc);
             queuePush(canSendLaneDeparture);
             queuePush(canSendTrafficSign);
-            queuePush(canSendHudStatus);
-            queuePush(canSendSafetyCounter);
             queuePush(canSendSteeringColumnButtons);
             queuePush(canSendGatewayAlive);
             queuePush(canSendEngineTorque);
@@ -1009,7 +956,6 @@ void loop() {
             queuePush(canSendDscStatus);
             queuePush(canSendDrivingLightsStatus);
             queuePush(canSendSpeedConversionFactor);
-            queuePush(canSendDrivingDynamicsSwitchConfig);
             queuePush(canSendDriveExperienceMode);
             queuePush(canSendBatteryStatus);
             queuePush(canSendSeatbeltDisplay);
@@ -1031,7 +977,6 @@ void loop() {
             queuePush(canSendTireDeflatedRr);
             queuePush(canSendTireDeflatedAll);
             queuePush(canSendRadiatorSymbol);
-            queuePush(canSendLevelControl);
             queuePush(canSendEmergencyCall);
             queuePush(canSendStartStopStatus);
         }
