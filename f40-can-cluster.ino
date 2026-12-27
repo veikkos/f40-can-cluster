@@ -154,7 +154,7 @@ bool canSendSpeed() {
 bool canSendGearboxData() {
     static uint8_t counter = 0;
 
-    // Bits 5-7 position, bits 0-2 program
+    // Bits 5-7 position, bit 3 gear number blinks, bits 0-2 program
     const uint8_t PROGRAM_MANUAL = 2;
 #ifdef M_CODING
     const uint8_t PROGRAM_SPORT = 3; // Big gear number with a small D. 1 shows nothing in the M layout.
@@ -173,17 +173,37 @@ bool canSendGearboxData() {
     const bool driving = s_input.currentGear == DRIVE;
     const bool sport_automatic = driving && s_input.mode == SPORT;
     const bool manual = driving && !sport_automatic && s_input.explicitGear != NONE;
+    const bool gear_blinking = false;
 
     // The normal automatic shows only D
     uint8_t gear_number = 0;
     if (sport_automatic) position |= PROGRAM_SPORT;
     if (manual) position |= PROGRAM_MANUAL;
+    if (gear_blinking) position |= 0x08;
     if (sport_automatic || manual) gear_number = s_input.explicitGear;
+
+#ifdef M_CODING
+    // Drivelogic shift speed, 1-3 bars next to the gear. 0 hides them. The game has no such setting,
+    // so it follows the drive mode, like the M1 and M2 shown with it.
+    uint8_t drivelogic = 0;
+    if (driving) {
+        switch (s_input.drive_mode) {
+            case DM_COMFORT:
+            case DM_ECO_PRO:    drivelogic = 1; break;
+            case DM_SPORT:      drivelogic = 2; break;
+            case DM_SPORT_PLUS: drivelogic = 3; break;
+            default:            break;
+        }
+    }
+    const uint8_t shift_speed = 0xF0 | drivelogic;
+#else
+    const uint8_t shift_speed = 0xFF;
+#endif
 
     uint8_t frame[5] = {
         0,
         (uint8_t)((gear_number << 4) | nextCounter(counter)),
-        position, 0xFC, 0xFF
+        position, 0xFC, shift_speed
     };
     canSendCrc(0x3FD, frame, sizeof(frame), 0xD6);
     return true;
