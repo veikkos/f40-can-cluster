@@ -28,5 +28,9 @@
     #define NUMBER_OF_GEARS 8
 #endif
 
+// Cluster coded as an M4: M layout, redline, M1 and M2, oil temperature gauge. Comment out for a
+// cluster with its normal F40 coding.
+#define M_CODING
+
 // Debug: uncomment to log CAN frames from cluster
 //#define READ_FRAMES_FROM_CLUSTER_2CA  // Outside temperature

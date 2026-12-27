@@ -156,7 +156,14 @@ bool canSendSpeed() {
 bool canSendGearboxData() {
     static uint8_t counter = 0;
 
-    // Bits 5-7 position, bits 0-2 program (1 = S, 2 = M)
+    // Bits 5-7 position, bits 0-2 program
+    const uint8_t PROGRAM_MANUAL = 2;
+#ifdef M_CODING
+    const uint8_t PROGRAM_SPORT = 3; // Big gear number with a small D. 1 shows nothing in the M layout.
+#else
+    const uint8_t PROGRAM_SPORT = 1;
+#endif
+
     uint8_t position = 0x00;
     switch (s_input.currentGear) {
         case PARK:    position = 0x20; break;
@@ -165,16 +172,15 @@ bool canSendGearboxData() {
         case DRIVE:   position = 0x80; break;
     }
 
+    const bool driving = s_input.currentGear == DRIVE;
+    const bool sport_automatic = driving && s_input.mode == SPORT;
+    const bool manual = driving && !sport_automatic && s_input.explicitGear != NONE;
+
+    // The normal automatic shows only D
     uint8_t gear_number = 0;
-    if (s_input.currentGear == DRIVE) {
-        if (s_input.mode == SPORT) {
-            position |= 0x01;
-            gear_number = s_input.explicitGear;
-        } else if (s_input.explicitGear != NONE) {
-            position |= 0x02;
-            gear_number = s_input.explicitGear;
-        }
-    }
+    if (sport_automatic) position |= PROGRAM_SPORT;
+    if (manual) position |= PROGRAM_MANUAL;
+    if (sport_automatic || manual) gear_number = s_input.explicitGear;
 
     uint8_t frame[5] = {
         0,
@@ -187,6 +193,11 @@ bool canSendGearboxData() {
 
 bool canSendEngineTemperatures() {
     static uint8_t counter = 0;
+#ifdef M_CODING
+    const uint16_t max_rpm = 7200;
+#else
+    const uint16_t max_rpm = 6850;
+#endif
 
     uint8_t frame[8] = {
         0,
@@ -195,11 +206,36 @@ bool canSendEngineTemperatures() {
         (uint8_t)min(s_input.water_temp + 48, 0xFE),
         (uint8_t)min(s_input.oil_temp + 48, 0xFE),
         0x05,
-        0x89 // Max engine speed / 50
+        (uint8_t)(max_rpm / 50)
     };
     canSendCrc(0x3F9, frame, sizeof(frame), 0xF1);
     return true;
 }
+
+#ifdef M_CODING
+// Control of the M display. Without the frame the cluster uses the redline from its coding.
+// Byte 1 is the M mode: 0x01 M1, 0x0A M2, 0x03 M1 blinking, 0x04 M2 blinking.
+bool canSendMDisplay() {
+    const uint16_t yellow_from_rpm = 6700;
+    const uint16_t red_from_rpm = 7200;
+
+    const bool show_m1 = s_input.drive_mode == DM_SPORT;
+    const bool show_m2 = s_input.drive_mode == DM_SPORT_PLUS;
+
+    uint8_t m_mode = 0x00;
+    if (show_m1) m_mode = 0x01;
+    if (show_m2) m_mode = 0x0A;
+
+    uint8_t frame[8] = {
+        0x00, m_mode, 0x00,
+        (uint8_t)(yellow_from_rpm / 50),
+        (uint8_t)(red_from_rpm / 50),
+        0x00, 0x00, 0x00
+    };
+    canSend(0x0DE, frame, sizeof(frame));
+    return true;
+}
+#endif
 
 // Frames from other control units. Without them the cluster shows warnings.
 bool canSendAbs() {
@@ -717,6 +753,14 @@ static uint16_t elapsedMs(uint32_t& last) {
 // fatihcesur/bmw-f30-cluster-simhub.
 // Byte 2 is the temperature gauge.
 bool canSendFuelConsumption() {
+#ifdef M_CODING
+    // Oil temperature. The gauge shows byte / 2 + 51 °C, checked at 75, 100, 120, 140 and 150 °C.
+    const uint8_t gauge = constrain(2 * (int)s_input.oil_temp - 102, 0, 0xFE);
+#else
+    // Coolant temperature, scale not checked
+    const uint8_t gauge = min(s_input.water_temp + 48, 0xFE);
+#endif
+
     static uint32_t last_ms = 0;
     static uint32_t remainder = 0;
     static uint32_t total_ul = 0;
@@ -729,7 +773,7 @@ bool canSendFuelConsumption() {
     uint8_t frame[8] = {
         0,
         (uint8_t)(total_ul >> 8),
-        (uint8_t)min(s_input.water_temp + 48, 0xFE),
+        gauge,
         0x64, 0x64, 0x64, 0x01, 0xF1
     };
     canSendCrc(0x2C4, frame, sizeof(frame), 0xC6);
@@ -952,8 +996,6 @@ void loop() {
         if (s_timers.canCounter % 2 == 0) {
             queuePush(canSendRPM);
             queuePush(canSendSpeed);
-            queuePush(canSendAcceleratorPedal);
-            queuePush(canSendWheelTorque);
             queuePush(canSuppressSteering);
             queuePush(canSuppressRestraint);
             queuePush(canSuppressRestraint);
@@ -968,6 +1010,8 @@ void loop() {
             queuePush(canSendDriverAssistance);
             queuePush(canSendWheelSpeeds);
             queuePush(canSendLights);
+            queuePush(canSendAcceleratorPedal);
+            queuePush(canSendWheelTorque);
         }
         // 100 ms group 1
         if (s_timers.canCounter % 10 == 3) {
@@ -976,6 +1020,9 @@ void loop() {
             queuePush(canSendVehicleStatus);
             queuePush(canSendGearboxData);
             queuePush(canSendEngineTemperatures);
+#ifdef M_CODING
+            queuePush(canSendMDisplay);
+#endif
             queuePush(canSendIndicator);
             queuePush(canSendHandbrake);
             queuePush(canSendFuel);
