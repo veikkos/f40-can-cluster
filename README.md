@@ -26,7 +26,7 @@ Ethernet is from the BMW wiring diagram only, not tested.
 Check the numbering on the connector and find GND with a multimeter before connecting power.
 
 - 12V: Pin 6 is the permanent supply. Pin 5 is switched on when the car wakes up. Both were connected to 12V on the bench.
-- CAN: 500 kbit/s. With H and L swapped there is no answer, but it does no harm. The cluster sleeps when nothing keeps it awake, and is then silent too.
+- CAN: 500 kbit/s.
 - Temperature: Outside temperature is measured with a resistive sensor between pins 3 and 4. A 10k Ohm resistor can be used to show approximately 10°C, which removes the cold weather warning.
 - Ethernet: 100BASE-T1, not used. It does not work with a normal Ethernet port.
 
