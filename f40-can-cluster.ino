@@ -8,10 +8,8 @@
 /*
     BMW F40 fully digital instrument cluster on CAN. See config.h for options.
 
-    The F40 cluster wakes up and stays on with these frames. Most of the rest is not confirmed on
-    it yet: the frames, CRC constants and check control IDs are copied from f02-can-cluster as a
-    starting point. Comments about what the cluster does or what was seen on the bench are about
-    the F02 cluster unless they mention the F40.
+    Based on f02-can-cluster. Comments about what the cluster does or what was seen on the bench
+    are about the F02 cluster unless they mention the F40.
 
     Many frames carry a CRC and an alive counter:
       byte 0  CRC8 (polynomial 0x1D, init 0xFF) over the rest of the frame, XOR a constant per ID
