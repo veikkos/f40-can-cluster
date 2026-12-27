@@ -40,6 +40,12 @@ The MCP2515 is connected to the SPI pins of the Pro Micro, with CS on pin 10.
 
 Runs on a Pro Micro (ATmega32U4) with an MCP2515 CAN adapter. Build it with the Arduino IDE for the Arduino Leonardo, with the `mcp_can` library installed. The folder has to be named `f40-can-cluster`. Pins and options are in [config.h](config.h). Check the crystal of the adapter, 8 MHz is the default.
 
+## M coding
+
+For a cluster coded as an M4, enable `M_CODING` in [config.h](config.h).
+
+![F40 cluster coded as an M4](./media/m-coding.jpg)
+
 ## Credits
 
 - [f02-can-cluster](https://github.com/veikkos/f02-can-cluster#credits) and its credits
