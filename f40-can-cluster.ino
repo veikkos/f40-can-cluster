@@ -59,8 +59,7 @@ bool canSendIgnitionFrame() {
     return true;
 }
 
-// Vehicle state, from an F-series log with terminal R on and off. Part of the set that turned the
-// F40 display on, not known if it is needed.
+// Vehicle state. Part of the set that turned the display on, not known if it is needed.
 bool canSendVehicleStatus() {
     static uint8_t counter = 0;
 
@@ -77,9 +76,8 @@ bool canSendVehicleStatus() {
     return true;
 }
 
-// Network management frame of the gateway. With the F02 payload the F40 cluster falls asleep in
-// about 6 s. Its own message is 0x560: 40 60 00.., so byte 0 is 0x40, byte 1 the node address and
-// the rest probably the functions to keep awake, here all of them.
+// Network management frame of the gateway. Keeps the cluster awake. Its own message is 0x560: 40 60 00..,
+// so byte 0 is 0x40, byte 1 the node address and the rest probably the functions to keep awake, here all of them.
 // Once asleep the cluster has only woken up from a power cycle.
 bool canSendNetworkManagement() {
     uint8_t frame[8] = {0x40, 0x10, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
@@ -281,11 +279,11 @@ bool canSendView() {
 
 // Shift lights, no CRC. Only byte 0 matters.
 // Low nibble: 1-6 that many yellow, 7 six yellow and one red, 8 all red. Bit 4 blinks them.
-// Shown with manual gears. One more light every 75 rpm, all red and blinking from 150 below
+// Shown with manual gears. One more light every 75 rpm, all red and blinking from 250 below
 // the redline, because the engine does not quite reach it.
 bool canSendShiftLights() {
     const int16_t step_rpm = 75;
-    const int16_t all_red_below_rpm = 150;
+    const int16_t all_red_below_rpm = 250;
     const bool manual = s_input.currentGear == DRIVE && s_input.mode != SPORT && s_input.explicitGear != NONE;
     const int16_t above_first = (int16_t)s_input.rpm - ((int16_t)redlineRpm() - all_red_below_rpm - 7 * step_rpm);
 
@@ -679,7 +677,7 @@ bool canSendHandbrake() {
     return true;
 }
 
-// The indicators on the F02. The cluster reports a fault when it is missing, but shows nothing from it.
+// Meaning not known. The cluster reports a fault when it is missing.
 bool canSendUnknown1F6() {
     uint8_t frame[2] = {0x80, 0xF0};
     canSend(0x1F6, frame, sizeof(frame));
@@ -1052,7 +1050,7 @@ void handle2CA(const uint8_t* data) {
 #ifdef READ_FRAMES_FROM_CLUSTER_330
 void handle330(const uint8_t* data) {
     uint16_t range = (((uint16_t)data[7] << 8) | data[6]) / 16;
-    // Same text as on the E90. R is the level in half litres, L is not checked on the F40
+    // R is the level in half litres, L is not checked
     serial_printf(pc, "[CAN330] AvgFuel: %u L, L: %u, R: %u, Range: %u km\n", data[3], data[4], data[5], range);
 }
 #endif
