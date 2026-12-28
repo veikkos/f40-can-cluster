@@ -174,6 +174,7 @@ static void serialParse() {
     s_input.lane_line_right   = flagsExt & (1UL << 13);
     s_input.lane_camera       = flagsExt & (1UL << 14);
     s_input.speed_limit       = ((flagsExt >> 16) & 0xFF) * 5;
+    s_input.max_rpm           = (uint16_t)(flagsExt >> 24) * 50;
     if (s_input.bc_button) s_input.bc_pressed = true;
 
     s_input.fuel_injection   = parse_u16(&p[idx]); idx += 2;
