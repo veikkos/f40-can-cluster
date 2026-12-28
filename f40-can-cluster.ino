@@ -240,14 +240,18 @@ static uint8_t redlinePercent(uint8_t oil_temp) {
     return 70 + (uint16_t)(oil_temp - 40) * 30 / 40;
 }
 
+// The game gives the redline, 7200 rpm if it does not
+static uint16_t redlineRpm() {
+    const uint16_t warm_red_rpm = s_input.max_rpm >= 1000 ? s_input.max_rpm : 7200;
+    return (uint32_t)warm_red_rpm * redlinePercent(s_input.oil_temp) / 100;
+}
+
 // Control of the M display. Without the frame the cluster uses the redline from its coding.
 // Byte 1 is the M mode: 0x01 M1, 0x0A M2, 0x03 M1 blinking, 0x04 M2 blinking.
 bool canSendMDisplay() {
-    // The game gives the redline, 7200 rpm if it does not
     const uint16_t yellow_range_rpm = 500;
     const uint16_t scale_end_rpm = 8000;
-    const uint16_t warm_red_rpm = s_input.max_rpm >= 1000 ? s_input.max_rpm : 7200;
-    const uint16_t red_rpm = (uint32_t)warm_red_rpm * redlinePercent(s_input.oil_temp) / 100;
+    const uint16_t red_rpm = redlineRpm();
     const uint16_t red_from_rpm = min(red_rpm, scale_end_rpm);
     const uint16_t yellow_from_rpm = min((uint16_t)(red_rpm - yellow_range_rpm), scale_end_rpm);
 
@@ -265,6 +269,32 @@ bool canSendMDisplay() {
         0x00, 0x00, 0x00
     };
     canSend(0x0DE, frame, sizeof(frame));
+    return true;
+}
+
+// View, no CRC. Only the high nibble of byte 1 matters, 2 normal, 4-7 centre. The cluster keeps the last one.
+bool canSendView() {
+    uint8_t frame[8] = {0, (uint8_t)(s_input.center_view ? 0x40 : 0x20), 0, 0, 0, 0, 0, 0};
+    canSend(0x405, frame, sizeof(frame));
+    return true;
+}
+
+// Shift lights, no CRC. Only byte 0 matters.
+// Low nibble: 1-6 that many yellow, 7 six yellow and one red, 8 all red. Bit 4 blinks them.
+// Shown with manual gears. One more light every 75 rpm, all red and blinking from 150 below
+// the redline, because the engine does not quite reach it.
+bool canSendShiftLights() {
+    const int16_t step_rpm = 75;
+    const int16_t all_red_below_rpm = 150;
+    const bool manual = s_input.currentGear == DRIVE && s_input.mode != SPORT && s_input.explicitGear != NONE;
+    const int16_t above_first = (int16_t)s_input.rpm - ((int16_t)redlineRpm() - all_red_below_rpm - 7 * step_rpm);
+
+    uint8_t frame[8] = {0};
+    if (manual && above_first >= 0) {
+        const uint8_t lights = above_first / step_rpm + 1;
+        frame[0] = lights < 8 ? lights : 0x18;
+    }
+    canSend(0x0DF, frame, sizeof(frame));
     return true;
 }
 #endif
@@ -339,9 +369,19 @@ bool canSendDriverAssistance() {
     return true;
 }
 
-// Reported as missing by the cluster, meaning not known
-bool canSendUnknown0CA() {
+// Indicators, no CRC. The cluster does the blinking.
+// Byte 2: 0x01 normal, 0x02 fast, 0x11 lit without blinking
+// Byte 3: 0x01 left, 0x02 right, 0x08 hazards
+bool canSendIndicator() {
     uint8_t frame[8] = {0};
+    switch (s_input.indicator_state) {
+        case I_LEFT:    frame[3] = 0x01; break;
+        case I_RIGHT:   frame[3] = 0x02; break;
+        case I_HAZZARD: frame[3] = 0x08; break;
+        case I_OFF:
+        default: break;
+    }
+    if (frame[3]) frame[2] = 0x01;
     canSend(0x0CA, frame, sizeof(frame));
     return true;
 }
@@ -380,13 +420,16 @@ bool canSendParkingAssistant() {
     return true;
 }
 
-// The cluster reports a fault when these are missing and accepts all zeros. Known: 0x31B is the driving
-// mode status, 0x385 byte 3 = 0x40 opens the slot for the traffic sign. One frame per call, each every 200 ms.
+// The cluster reports a fault when these are missing and accepts all zeros. One frame per call, each every 200 ms.
+// 0x385 byte 3: 0x40 opens the slot for the traffic sign
+// 0x31B byte 2: 0x01 shows DSC OFF, 0x04 MDM, not used yet
+// 0x224: 0x01 in all bytes shows the low beam symbol
 bool canSendUnusedStatus() {
     static const uint16_t ids[] = {0x2F4, 0x385, 0x31B, 0x1AE, 0x1DD, 0x224};
     static uint8_t next = 0;
     uint8_t frame[8] = {0};
     if (ids[next] == 0x385 && s_input.speed_limit >= 5) frame[3] = 0x40;
+    if (ids[next] == 0x224 && (s_input.light_lowbeam || s_input.light_highbeam)) memset(frame, 0x01, sizeof(frame));
     canSend(ids[next], frame, sizeof(frame));
     next = (next + 1) % (sizeof(ids) / sizeof(ids[0]));
     return true;
@@ -619,6 +662,15 @@ bool canSendTrafficSign() {
     return true;
 }
 
+// Speed readout, no CRC.
+// Byte 0: 0x81 shows a second speed in mph, converted by the cluster
+// Byte 6: low nibble moves the speed number, 1 up, 0 no change, others down
+bool canSendSecondSpeed() {
+    uint8_t frame[8] = {(uint8_t)(s_input.show_mph ? 0x81 : 0x00), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+    canSend(0x3CE, frame, sizeof(frame));
+    return true;
+}
+
 bool canSendHandbrake() {
     static uint8_t counter = 0;
     uint8_t frame[5] = {0, (uint8_t)(0xF0 | nextCounter(counter)), 0x38, 0x00,
@@ -627,16 +679,9 @@ bool canSendHandbrake() {
     return true;
 }
 
-bool canSendIndicator() {
+// The indicators on the F02. The cluster reports a fault when it is missing, but shows nothing from it.
+bool canSendUnknown1F6() {
     uint8_t frame[2] = {0x80, 0xF0};
-
-    switch (s_input.indicator_state) {
-        case I_LEFT:    frame[0] = 0x91; break;
-        case I_RIGHT:   frame[0] = 0xA1; break;
-        case I_HAZZARD: frame[0] = 0xB1; break;
-        case I_OFF:
-        default:        frame[0] = 0x80; break;
-    }
     canSend(0x1F6, frame, sizeof(frame));
     return true;
 }
@@ -647,7 +692,8 @@ bool canSendLights() {
     counter++;
 
     uint8_t lights = 0;
-    if (s_input.light_lowbeam || s_input.light_highbeam) lights |= L_LOW_BEAM;
+    const bool low_beam = s_input.light_lowbeam || s_input.light_highbeam;
+    if (s_input.ignition >= IG_ON && !low_beam) lights |= L_SIDE_LIGHT; // As daytime lights
     if (s_input.light_highbeam) lights |= L_HIGH_BEAM;
     if (s_input.light_fog) lights |= L_FRONT_FOG | L_REAR_FOG;
 
@@ -1006,8 +1052,8 @@ void handle2CA(const uint8_t* data) {
 #ifdef READ_FRAMES_FROM_CLUSTER_330
 void handle330(const uint8_t* data) {
     uint16_t range = (((uint16_t)data[7] << 8) | data[6]) / 16;
-    serial_printf(pc, "[CAN330] Fuel from game: %u.%u %%, sender: %u.%u l, damped: %u l, range: %u km\n",
-        s_input.fuel / 10, s_input.fuel % 10, data[5] / 2, (data[5] % 2) * 5, data[3], range);
+    // Same text as on the E90. R is the level in half litres, L is not checked on the F40
+    serial_printf(pc, "[CAN330] AvgFuel: %u L, L: %u, R: %u, Range: %u km\n", data[3], data[4], data[5], range);
 }
 #endif
 
@@ -1064,7 +1110,10 @@ void loop() {
             queuePush(canSendEscSymbol);
             queuePush(canSendPowerGauge);
             queuePush(canSendRoadSlope);
-            queuePush(canSendUnknown0CA);
+            queuePush(canSendIndicator);
+#ifdef M_CODING
+            queuePush(canSendShiftLights);
+#endif
             queuePush(canSendDriverAssistance);
             queuePush(canSendWheelSpeeds);
             queuePush(canSendLights);
@@ -1080,8 +1129,9 @@ void loop() {
             queuePush(canSendEngineTemperatures);
 #ifdef M_CODING
             queuePush(canSendMDisplay);
+            queuePush(canSendView);
 #endif
-            queuePush(canSendIndicator);
+            queuePush(canSendUnknown1F6);
             queuePush(canSendHandbrake);
             queuePush(canSendFuel);
             queuePush(canSendFuelConsumption);
@@ -1097,6 +1147,7 @@ void loop() {
             queuePush(canSendAcc);
             queuePush(canSendLaneDeparture);
             queuePush(canSendTrafficSign);
+            queuePush(canSendSecondSpeed);
             queuePush(canSendSteeringColumnButtons);
             queuePush(canSendGatewayAlive);
             queuePush(canSendEngineTorque);

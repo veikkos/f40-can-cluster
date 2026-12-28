@@ -10,7 +10,7 @@ enum INDICATOR {
 // 0x21A byte 0
 enum CAN_LIGHTS {
     L_HIGH_BEAM = 0x02,
-    L_LOW_BEAM = 0x04,  // Main lights
+    L_SIDE_LIGHT = 0x04, // The low beam symbol is in 0x224
     L_FRONT_FOG = 0x20,
     L_REAR_FOG = 0x40
 };
@@ -135,6 +135,8 @@ struct SInput {
 
     uint16_t rpm = 0;
     uint16_t speed = 0;
+    bool show_mph = false; // Second speed readout in mph
+    bool center_view = false; // M coding, gear and speed between the dials
     GEAR currentGear = PARK;
     GEAR_MANUAL explicitGear = NONE;
     GEAR_MODE mode = NORMAL;
