@@ -33,3 +33,4 @@
 
 // Debug: uncomment to log CAN frames from cluster
 //#define READ_FRAMES_FROM_CLUSTER_2CA  // Outside temperature
+//#define READ_FRAMES_FROM_CLUSTER_330  // Fuel and range

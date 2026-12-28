@@ -231,11 +231,25 @@ bool canSendEngineTemperatures() {
 }
 
 #ifdef M_CODING
+// Start of the redline in percent of the warm one: 70 up to 40 C oil, 100 from 80 C, linear between
+static uint8_t redlinePercent(uint8_t oil_temp) {
+    if (oil_temp == 0) return 100;  // No oil temperature
+    if (oil_temp > 200) return 70;  // Below freezing, the proxy sends it as a wrapped byte
+    if (oil_temp <= 40) return 70;
+    if (oil_temp >= 80) return 100;
+    return 70 + (uint16_t)(oil_temp - 40) * 30 / 40;
+}
+
 // Control of the M display. Without the frame the cluster uses the redline from its coding.
 // Byte 1 is the M mode: 0x01 M1, 0x0A M2, 0x03 M1 blinking, 0x04 M2 blinking.
 bool canSendMDisplay() {
-    const uint16_t yellow_from_rpm = 6700;
-    const uint16_t red_from_rpm = 7200;
+    // The game gives the redline, 7200 rpm if it does not
+    const uint16_t yellow_range_rpm = 500;
+    const uint16_t scale_end_rpm = 8000;
+    const uint16_t warm_red_rpm = s_input.max_rpm >= 1000 ? s_input.max_rpm : 7200;
+    const uint16_t red_rpm = (uint32_t)warm_red_rpm * redlinePercent(s_input.oil_temp) / 100;
+    const uint16_t red_from_rpm = min(red_rpm, scale_end_rpm);
+    const uint16_t yellow_from_rpm = min((uint16_t)(red_rpm - yellow_range_rpm), scale_end_rpm);
 
     const bool show_m1 = s_input.drive_mode == DM_SPORT;
     const bool show_m2 = s_input.drive_mode == DM_SPORT_PLUS;
@@ -246,8 +260,8 @@ bool canSendMDisplay() {
 
     uint8_t frame[8] = {
         0x00, m_mode, 0x00,
-        (uint8_t)(yellow_from_rpm / 50),
-        (uint8_t)(red_from_rpm / 50),
+        (uint8_t)((yellow_from_rpm + 25) / 50),
+        (uint8_t)((red_from_rpm + 25) / 50),
         0x00, 0x00, 0x00
     };
     canSend(0x0DE, frame, sizeof(frame));
@@ -713,24 +727,35 @@ bool canSendSteeringColumnButtons() {
     return true;
 }
 
-// Fuel sender resistance in 0.1 ohm, measured against the tank contents the cluster reports
+// Fuel sender resistance in 0.1 ohm, measured on an F40 cluster. Its needle is full at about 45 l,
+// the cluster counts up to 50 l. Adapt the table if yours is coded for another tank.
+// 250 and 10000 are read as a broken sender and the gauge stops until the next ignition cycle.
 FuelLevelPoint fuelTable[] = {
-    {1.000f,   500},
-    {0.960f,  1000},
-    {0.905f,  1500},
-    {0.838f,  2000},
-    {0.758f,  2500},
-    {0.673f,  3000},
-    {0.586f,  3500},
-    {0.495f,  4000},
-    {0.412f,  4500},
-    {0.353f,  5000},
-    {0.300f,  5500},
-    {0.253f,  6000},
-    {0.163f,  7000},
-    {0.088f,  8000},
-    {0.029f,  9000},
-    {0.000f, 10000}
+    {1.000f,   785},
+    {0.966f,   812},
+    {0.937f,   870},
+    {0.872f,  1000},
+    {0.799f,  1120},
+    {0.720f,  1250},
+    {0.682f,  1322},
+    {0.668f,  1370},
+    {0.630f,  1500},
+    {0.594f,  1620},
+    {0.556f,  1750},
+    {0.532f,  1870},
+    {0.508f,  2000},
+    {0.459f,  2250},
+    {0.411f,  2500},
+    {0.349f,  3000},
+    {0.288f,  3500},
+    {0.227f,  4000},
+    {0.167f,  4500},
+    {0.114f,  5000},
+    {0.084f,  5500},
+    {0.054f,  6000},
+    {0.023f,  6500},
+    {0.002f,  7000},
+    {0.000f,  7500}
 };
 
 uint16_t interpolateFuel(float percent, struct FuelLevelPoint table[], int size) {
@@ -978,10 +1003,21 @@ void handle2CA(const uint8_t* data) {
 }
 #endif
 
+#ifdef READ_FRAMES_FROM_CLUSTER_330
+void handle330(const uint8_t* data) {
+    uint16_t range = (((uint16_t)data[7] << 8) | data[6]) / 16;
+    serial_printf(pc, "[CAN330] Fuel from game: %u.%u %%, sender: %u.%u l, damped: %u l, range: %u km\n",
+        s_input.fuel / 10, s_input.fuel % 10, data[5] / 2, (data[5] % 2) * 5, data[3], range);
+}
+#endif
+
 static const CanHandlerEntry handlers[] = {
     { 0x2F8, handleClusterClock },
 #ifdef READ_FRAMES_FROM_CLUSTER_2CA
     { 0x2CA, handle2CA },
+#endif
+#ifdef READ_FRAMES_FROM_CLUSTER_330
+    { 0x330, handle330 },
 #endif
 };
 static const size_t handler_count = sizeof(handlers) / sizeof(handlers[0]);
