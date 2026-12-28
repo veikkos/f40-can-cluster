@@ -405,6 +405,9 @@ bool canSendSeatbeltDisplay() {
     return true;
 }
 
+// Road preview, no CRC, all zeros shows nothing. Not used yet.
+// Byte 2: speed limit / 5, byte 3: distance / 10 m
+// Byte 6 high nibble: 1 limit, 2 chicane right, 3 end of limit, 5 Y junction, 8 and A roundabout
 bool canSendPreview() {
     uint8_t frame[8] = {0};
     canSend(0x2EC, frame, sizeof(frame));
@@ -422,6 +425,7 @@ bool canSendParkingAssistant() {
 // 0x385 byte 3: 0x40 opens the slot for the traffic sign
 // 0x31B byte 2: 0x01 shows DSC OFF, 0x04 MDM, not used yet
 // 0x224: 0x01 in all bytes shows the low beam symbol
+// 0x1AE: parking and fog light messages, not mapped
 bool canSendUnusedStatus() {
     static const uint16_t ids[] = {0x2F4, 0x385, 0x31B, 0x1AE, 0x1DD, 0x224};
     static uint8_t next = 0;
@@ -537,71 +541,6 @@ bool canSendHighBeamAssist() {
     return true;
 }
 
-// Cruise control (layout from fatihcesur/bmw-f30-cluster-simhub):
-//   byte 2     0x22 set speed marker, 0x26 marker and the set speed as a number
-//   byte 5     0x96 cruise symbol, 0x80 in limiter mode, bit 1 makes LIM blink
-//   bytes 6-7  set speed * 16, the low two bits are the mode:
-//              0 cruise, 1 off, 2 limiter (LIM and the limit), 3 "Cruise control failure"
-//
-// ACC (found on the bench, needs a cluster coded for it: 3003 LDM_VERBAUT = acc, and the 0x289/0x33B
-// receivers on in 3004):
-//   mode 2 with a real set speed turns ACC on. A nonsense set speed only flashes the ACC symbols.
-//   byte 3     0x20 shows the distance bars, bits 2-3 = distance 1-4 (0x20, 0x24, 0x28, 0x2C)
-//   byte 5     0x40 lanes, 0x20 orange car (vehicle ahead), bit 0 blinks the orange car,
-//              0x10 animates the bars one at a time (searching), 0x80 hides everything
-//   byte 4     about 0x19-0x25 turns the car red and blinking
-//   There is no green cruise symbol in ACC mode, the set speed marker stays.
-bool canSendCruiseControl() {
-    static bool limiter = false;
-    static bool limit_exceeded = false;
-    static bool failure = false;
-
-    static uint8_t counter = 0;
-    static uint16_t last_speed = 0;
-    static uint32_t changed_ms = 0;
-    static bool show_number = false;
-
-    // The number is shown for a few seconds after a change, as in the car
-    uint16_t speed = s_input.cruise.enabled ? min(s_input.cruise.speed, (uint16_t)300) : 0;
-    if (speed != last_speed) {
-        last_speed = speed;
-        changed_ms = millis();
-        show_number = speed > 0;
-    }
-    if (show_number && millis() - changed_ms >= 3000) show_number = false;
-
-    const auto& acc = s_input.cruise.acc;
-    uint8_t marker = 0xE0;
-    uint8_t distance = 0xE0;
-    uint8_t symbol = 0x00;
-    uint16_t set_speed = 0x01EC;
-    uint8_t mode = 0;
-    if (s_input.cruise.enabled) {
-        symbol = limiter ? (limit_exceeded ? 0x82 : 0x80) : 0x96;
-        if (limiter) mode = 2;
-        if (speed > 0) {
-            marker = show_number ? 0x26 : 0x22;
-            set_speed = speed * 16;
-            if (acc.distance > 0) {
-                mode = 2;
-                distance = 0x20 | ((acc.distance - 1) << 2);
-                symbol = acc.yellow_car_static ? 0x60 : 0x40;
-            }
-        }
-    }
-    if (failure) mode = 3;
-    set_speed = (set_speed & ~0x03) | mode;
-
-    uint8_t frame[8] = {
-        0,
-        (uint8_t)(0xF0 | nextCounter(counter)),
-        marker, distance, 0xE1, symbol,
-        (uint8_t)(set_speed & 0xFF), (uint8_t)(set_speed >> 8)
-    };
-    canSendCrc(0x289, frame, sizeof(frame), 0x82);
-    return true;
-}
-
 bool canSendSeatbelt() {
     static uint8_t counter = 0;
     uint8_t frame[7] = {0, (uint8_t)(0xE0 | nextCounter(counter)), 0xF1, 0xF0, 0xF2, 0xF2, 0xFE};
@@ -613,33 +552,6 @@ bool canSendTirePressure() {
     static uint8_t counter = 0;
     uint8_t frame[5] = {0, (uint8_t)(0xF0 | nextCounter(counter)), 0xA2, 0xA0, 0xA0};
     canSendCrc(0x369, frame, sizeof(frame), 0xC5);
-    return true;
-}
-
-// Byte 2 low nibble: 0x08 solid red car (collision pre-warning), 0x0A blinking red car (take over).
-// It only shows with bits 4-5 = 00. Some values also raise "collision warning inactive".
-bool canSendAcc() {
-    static uint8_t counter = 0;
-    uint8_t warning = s_input.cruise.acc.red_car_blinking ? 0x0A : 0x5C;
-    uint8_t frame[6] = {0, (uint8_t)(0xF0 | counter), warning, 0x70, 0x00, 0x00};
-    canSendCrc(0x33B, frame, sizeof(frame), 0x6B);
-    counter += 4;
-    if (counter > 0x0E) counter -= 0x0F;
-    return true;
-}
-
-// Camera (KAFAS) and HUD status. A cluster coded for them shows a camera fault without these.
-// Lane departure: byte 0 bit 0 has to toggle or the cluster flags it as not current. All zeros shows
-// nothing. Byte 1 = 0x94 shows the lane markers. Byte 0 arrows (checked on the bench, also parked):
-// 0x20 right arrow, 0x80 left arrow, 0xA0 both. 0xF0 0xFF turns everything off.
-// The markers show with the ignition on when the game has a lane camera, the arrows follow it.
-bool canSendLaneDeparture() {
-    static bool toggle = false;
-    toggle = !toggle;
-    bool on = s_input.ignition >= IG_ON && s_input.lane_camera;
-    uint8_t status = (s_input.lane_line_left ? 0x80 : 0x00) | (s_input.lane_line_right ? 0x20 : 0x00);
-    uint8_t frame[8] = {(uint8_t)((on ? status : 0x00) | toggle), (uint8_t)(on ? 0x94 : 0x00), 0, 0, 0, 0, 0, 0};
-    canSend(0x327, frame, sizeof(frame));
     return true;
 }
 
@@ -752,7 +664,7 @@ bool canSendDriveExperienceMode() {
     return true;
 }
 
-// The cluster reports a fault when the frame is missing
+// The cluster reports a fault when the frame is missing. Other content probably shows "start&stop not available".
 bool canSendStartStopStatus() {
     uint8_t frame[8] = {0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00};
     canSend(0x30B, frame, sizeof(frame));
@@ -1136,14 +1048,11 @@ void loop() {
             queuePush(canSendDistance);
             queuePush(canSendAbs);
             queuePush(canSendPowerSteering);
-            queuePush(canSendCruiseControl);
         }
         // 100 ms group 2
         if (s_timers.canCounter % 10 == 7) {
             queuePush(canSendSeatbelt);
             queuePush(canSendTirePressure);
-            queuePush(canSendAcc);
-            queuePush(canSendLaneDeparture);
             queuePush(canSendTrafficSign);
             queuePush(canSendSecondSpeed);
             queuePush(canSendSteeringColumnButtons);
