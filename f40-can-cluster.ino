@@ -423,7 +423,7 @@ bool canSendParkingAssistant() {
 
 // The cluster reports a fault when these are missing and accepts all zeros. One frame per call, each every 200 ms.
 // 0x385 byte 3: 0x40 opens the slot for the traffic sign
-// 0x31B byte 2: 0x01 shows DSC OFF, 0x04 MDM, not used yet
+// 0x31B byte 2: label next to the outside temperature, 0x01 DSC OFF, 0x04 MDM
 // 0x224: 0x01 in all bytes shows the low beam symbol
 // 0x1AE: parking and fog light messages, not mapped
 bool canSendUnusedStatus() {
@@ -431,6 +431,12 @@ bool canSendUnusedStatus() {
     static uint8_t next = 0;
     uint8_t frame[8] = {0};
     if (ids[next] == 0x385 && s_input.speed_limit >= 5) frame[3] = 0x40;
+    if (ids[next] == 0x31B && s_input.ignition >= IG_ON) {
+        if (s_input.light_esc_disabled) frame[2] = 0x01;
+#ifdef M_CODING
+        else if (s_input.light_tc_disabled) frame[2] = 0x04;
+#endif
+    }
     if (ids[next] == 0x224 && (s_input.light_lowbeam || s_input.light_highbeam)) memset(frame, 0x01, sizeof(frame));
     canSend(ids[next], frame, sizeof(frame));
     next = (next + 1) % (sizeof(ids) / sizeof(ids[0]));
@@ -657,7 +663,7 @@ bool canSendBacklight() {
 bool canSendDriveMode() {
     static uint8_t counter = 0;
 
-    // 1 TRACTION, 2 COMFORT+, 4 SPORT, 5 SPORT+, 6 DSC OFF, 7 ECO PRO
+    // 2 COMFORT+, 4 SPORT, 5 SPORT+, 7 ECO PRO
     uint8_t mode;
     switch (s_input.drive_mode) {
         case DM_COMFORT:    mode = 2; break;
@@ -665,11 +671,6 @@ bool canSendDriveMode() {
         case DM_SPORT:      mode = 4; break;
         case DM_SPORT_PLUS: mode = 5; break;
         default:            mode =s_input.mode == SPORT ? 4 : 2; break;
-    }
-    if (s_input.light_esc_disabled) {
-        mode = 6;
-    } else if (s_input.light_tc_disabled) {
-        mode = 1;
     }
 
     uint8_t frame[7] = {0, (uint8_t)(0xF0 | nextCounter(counter)), 0x00, 0x00, mode, 0x11, 0xC0};
@@ -906,9 +907,11 @@ DEFINE_CAN_SEND_SYMBOL(canSendTailgateOpen, s_input.doors.tailgate_open, BOOT_OP
 DEFINE_CAN_SEND_SYMBOL(canSendBonnetOpen, s_input.doors.bonnet_open, BONNET_OPEN, 25, 6)
 DEFINE_CAN_SEND_SYMBOL(canSendBrakeTempSymbol, s_input.brake_temp, HIGH_BRAKE_LOAD, 25, 20)
 DEFINE_CAN_SEND_SYMBOL(canSendGearIssueSymbol, s_input.gear_issue, TRANSMISSION_DRIVE_MODERATELY, 25, 21)
-// DSC off covers traction control off
+// DSC off covers traction control off. Both light the same OFF lamp, the text is different.
 DEFINE_CAN_SEND_SYMBOL(canSendEscDisabledSymbol, s_input.light_esc_disabled, DSC_TRIANGLE_DOUBLE, 25, 16)
+#ifndef M_CODING  // Shows MDM instead, see canSendUnusedStatus
 DEFINE_CAN_SEND_SYMBOL(canSendTcDisabledSymbol, s_input.light_tc_disabled && !s_input.light_esc_disabled, DTC_MODE, 25, 26)
+#endif
 DEFINE_CAN_SEND_SYMBOL(canSendBeaconSymbol, s_input.light_beacon, ALARM_LIGHT, 25, 17)
 DEFINE_CAN_SEND_SYMBOL(canSendYellowTriangle, s_input.yellow_triangle, YELLOW_TRIANGLE, 25, 18)
 DEFINE_CAN_SEND_SYMBOL(canSendRedTriangle, s_input.red_triangle, RED_TRIANGLE, 25, 19)
@@ -1138,7 +1141,9 @@ void loop() {
             queuePush(canSendBrakeTempSymbol);
             queuePush(canSendGearIssueSymbol);
             queuePush(canSendEscDisabledSymbol);
+#ifndef M_CODING
             queuePush(canSendTcDisabledSymbol);
+#endif
             queuePush(canSendBeaconSymbol);
             queuePush(canSendYellowTriangle);
             queuePush(canSendRedTriangle);
