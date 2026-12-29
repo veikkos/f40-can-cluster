@@ -554,14 +554,14 @@ bool canSendHighBeamAssist() {
 //         0x30 LIM ASSIST, with byte 2 0x00, byte 4 0xD8 (gray 0xD4) and byte 5 0x00
 // Byte 5: distance bars 1-4 as 0x20, 0x40, 0x60, 0x80. ACC without bars draws its symbol too low,
 //         plain cruise always has it there on a cluster coded for ACC.
-// Bytes 6-7: set speed * 16, low nibble 0xA green, 0x6 gray, 0x2 off
+// Bytes 6-7: set speed * 16, low nibble 0xA green, 0x6 gray, 0x2 off. Breaks above 260 km/h.
 bool canSendCruiseControl() {
     static uint8_t counter = 0;
 
     const auto& cruise = s_input.cruise;
     uint8_t frame[8] = {0, (uint8_t)(0x40 | nextCounter(counter)), 0x00, 0x00, 0xC0, 0x00, 0x02, 0x00};
     if (s_input.ignition >= IG_ON && cruise.enabled && cruise.speed > 0) {
-        const uint16_t set_speed = min(cruise.speed, (uint16_t)300) * 16 + 0x0A;
+        const uint16_t set_speed = min(cruise.speed, (uint16_t)260) * 16 + 0x0A;
         frame[2] = 0x80;
         frame[3] = 0x11;
         frame[5] = 0x80;
