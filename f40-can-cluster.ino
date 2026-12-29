@@ -279,11 +279,11 @@ bool canSendView() {
 
 // Shift lights, no CRC. Only byte 0 matters.
 // Low nibble: 1-6 that many yellow, 7 six yellow and one red, 8 all red. Bit 4 blinks them.
-// Shown with manual gears. One more light every 75 rpm, all red and blinking from 250 below
+// Shown with manual gears. One more light every 75 rpm, all red and blinking from 200 below
 // the redline, because the engine does not quite reach it.
 bool canSendShiftLights() {
     const int16_t step_rpm = 75;
-    const int16_t all_red_below_rpm = 250;
+    const int16_t all_red_below_rpm = 200;
     const bool manual = s_input.currentGear == DRIVE && s_input.mode != SPORT && s_input.explicitGear != NONE;
     const int16_t above_first = (int16_t)s_input.rpm - ((int16_t)redlineRpm() - all_red_below_rpm - 7 * step_rpm);
 
@@ -538,6 +538,36 @@ bool canSendHighBeamAssist() {
 
     uint8_t frame[8] = {(uint8_t)(high_beam_assist ? 0x02 : 0x01), 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00};
     canSend(0x36A, frame, sizeof(frame));
+    return true;
+}
+
+// Cruise control, ACC and limiter. Layout from a BMW i4 log and bench tests. Shows at standstill too.
+// Byte 2: 0x80 active, 0x00 gray. Added to 0x80: 0x40 car ahead, 0x20 car driving away, 0x10 gray with a blinking car,
+//         0x08 gray bars, 0x04 red bars and a red blinking car
+// Byte 3: 0x11 cruise, 0x15 cruise with ASSIST, 0x12 ACC, 0x13 ACC with ASSIST, 0x14 ACC with AUTO
+//         0x30 LIM ASSIST, with byte 2 0x00, byte 4 0xD8 (gray 0xD4) and byte 5 0x00
+// Byte 5: distance bars 1-4 as 0x20, 0x40, 0x60, 0x80. ACC without bars draws its symbol too low,
+//         plain cruise always has it there on a cluster coded for ACC.
+// Bytes 6-7: set speed * 16, low nibble 0xA green, 0x6 gray, 0x2 off
+bool canSendCruiseControl() {
+    static uint8_t counter = 0;
+
+    const auto& cruise = s_input.cruise;
+    uint8_t frame[8] = {0, (uint8_t)(0x40 | nextCounter(counter)), 0x00, 0x00, 0xC0, 0x00, 0x02, 0x00};
+    if (s_input.ignition >= IG_ON && cruise.enabled && cruise.speed > 0) {
+        const uint16_t set_speed = min(cruise.speed, (uint16_t)300) * 16 + 0x0A;
+        frame[2] = 0x80;
+        frame[3] = 0x11;
+        frame[5] = 0x80;
+        frame[6] = (uint8_t)(set_speed & 0xFF);
+        frame[7] = (uint8_t)(set_speed >> 8);
+        if (cruise.acc.distance > 0) {
+            if (cruise.acc.yellow_car_static) frame[2] |= 0x40;
+            frame[3] = 0x12;
+            frame[5] = cruise.acc.distance << 5;
+        }
+    }
+    canSendCrc(0x1C3, frame, sizeof(frame), 0xB2);
     return true;
 }
 
@@ -1048,6 +1078,7 @@ void loop() {
             queuePush(canSendDistance);
             queuePush(canSendAbs);
             queuePush(canSendPowerSteering);
+            queuePush(canSendCruiseControl);
         }
         // 100 ms group 2
         if (s_timers.canCounter % 10 == 7) {
