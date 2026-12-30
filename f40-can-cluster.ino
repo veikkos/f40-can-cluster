@@ -577,6 +577,52 @@ bool canSendCruiseControl() {
     return true;
 }
 
+// Steering assistant and assistance mode menu, no CRC. Only a cluster coded for lane assistance reads it, and
+// stores a fault without it. All zeros shows nothing. This is steering assist, not lane departure warning.
+// Byte 0: low nibble 0x8 shows the menu, 0x0 nothing, 0x5 "Press button for activation"
+//         High nibble is the chosen mode: 1 steering assistant, 2 distance control, 3 assisted driving,
+//         4 assisted driving plus. With 0 the menu says "not available" and goes away after about 8 s.
+// Bytes 1-3: menu icons, 4 bits each, low nibble first: lane steering, ACC, steering with a car ahead,
+//            steering in traffic, the last two again. 1 gray, 2 white, 3 green and lights its lamp, 4 hidden.
+// Byte 4: 0xEE and 0xFF hide the lamp
+// Lamp without the menu: 0x08 0x04 for 9 s, then 0x08 0x03. A green steering wheel left of the ACC bars.
+bool canSuppressSteeringAssist() {
+    uint8_t frame[8] = {0};
+    canSend(0x1DF, frame, sizeof(frame));
+    return true;
+}
+
+// Read with the lane assistance coding too, no CRC. The cluster stores a fault without it, no content found.
+bool canSuppressAssist21D() {
+    uint8_t frame[8] = {0};
+    canSend(0x21D, frame, sizeof(frame));
+    return true;
+}
+
+// Lane lines and lane change arrows on a small road above the speed, read with the lane assistance coding. The high
+// nibble of byte 1 has to be 8.
+// Byte 2: lane lines, bits 0-1 right, bits 2-3 left. 0 off, 1 green, 2 blinking green, 3 white.
+// Byte 6: lane change arrows, not used. Bits 0-2 right, bits 3-5 left. 0 off, 1 white, 2 green, 3 red with a red glow
+//         on both sides, 4-7 nothing. Green and red were only tried on the right.
+// Byte 7: low nibble 0xF shows "Driver assistance restricted."
+// The lines show with the ignition on when the game has a lane camera.
+static uint8_t laneLine(bool seen, bool warning) {
+    if (warning) return 2;
+    return seen ? 1 : 3;
+}
+
+bool canSendLaneAssist() {
+    static uint8_t counter = 0;
+    uint8_t lines = 0;
+    if (s_input.ignition >= IG_ON && s_input.lane_camera) {
+        lines = laneLine(s_input.lane_line_right, s_input.lane_warning_right)
+              | laneLine(s_input.lane_line_left, s_input.lane_warning_left) << 2;
+    }
+    uint8_t frame[8] = {0, (uint8_t)(0x80 | nextCounter(counter)), lines, 0x00, 0x00, 0x00, 0x00, 0x00};
+    canSendCrc(0x203, frame, sizeof(frame), 0x0B);
+    return true;
+}
+
 bool canSendSeatbelt() {
     static uint8_t counter = 0;
     uint8_t frame[7] = {0, (uint8_t)(0xE0 | nextCounter(counter)), 0xF1, 0xF0, 0xF2, 0xF2, 0xFE};
@@ -1101,6 +1147,9 @@ void loop() {
             queuePush(canSendSeatbeltDisplay);
             queuePush(canSendPreview);
             queuePush(canSendParkingAssistant);
+            queuePush(canSuppressSteeringAssist);
+            queuePush(canSuppressAssist21D);
+            queuePush(canSendLaneAssist);
         }
         // 200 ms group 1
         if (s_timers.canCounter % 20 == 9) {

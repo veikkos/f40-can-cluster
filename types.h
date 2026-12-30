@@ -217,4 +217,6 @@ struct SInput {
     bool lane_line_left = false;   // Lane camera sees a line on the left of the car
     bool lane_line_right = false;  // and on the right
     bool lane_camera = false;      // Lane camera available
+    bool lane_warning_left = false;  // Drifting over the line on the left
+    bool lane_warning_right = false; // and on the right
 };

@@ -7,7 +7,7 @@
 
 extern SInput s_input;
 
-#define FRAME_LENGTH 40
+#define FRAME_LENGTH 41
 
 // Low nibble of the gear mode byte, the high nibble is the drive mode
 enum GEAR_EXTENSION : uint8_t {
@@ -177,6 +177,10 @@ static void serialParse() {
     s_input.speed_limit       = ((flagsExt >> 16) & 0xFF) * 5;
     s_input.max_rpm           = (uint16_t)(flagsExt >> 24) * 50;
     if (s_input.bc_button) s_input.bc_pressed = true;
+
+    uint8_t flagsExt2 = p[idx++];
+    s_input.lane_warning_left  = flagsExt2 & (1 << 0);
+    s_input.lane_warning_right = flagsExt2 & (1 << 1);
 
     s_input.fuel_injection   = parse_u16(&p[idx]); idx += 2;
     s_input.custom_light     = parse_u16(&p[idx]); idx += 2;
